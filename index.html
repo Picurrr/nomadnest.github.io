@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>NomadNest – Workation és lassú utazás</title>
 <script src="https://cdn.tailwindcss.com"></script>
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Albert+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -35,7 +35,6 @@ tailwind.config = {
   .pin span { transform: rotate(45deg); color: #fff; font: 700 11px 'Albert Sans', sans-serif; }
   .pin.on { outline: 3px solid #1F3D2F; }
   .leaflet-container { font-family: 'Albert Sans', sans-serif; border-radius: 10px; border: 1.5px solid #E6E1D6; background: #E6E1D6; }
-  .leaflet-tile-pane { filter: saturate(.45) sepia(.15) brightness(1.03); }
   dialog { border: 0; border-radius: 12px; padding: 0; width: min(92vw, 520px); color: #1F3D2F; }
   dialog::backdrop { background: rgba(31,61,47,.55); }
   .field { width: 100%; border: 1.5px solid #B9C4B5; border-radius: 8px; padding: 10px 12px; background: #FFFDF9; font-size: 16px; }
@@ -103,8 +102,22 @@ tailwind.config = {
     <h1 class="text-xl font-bold mb-3"><span id="count">0</span> hely lassú munkához</h1>
     <ul id="list" class="flex flex-col gap-3 lg:overflow-y-auto lg:pr-2 pb-2"></ul>
   </section>
-  <section class="order-1 lg:order-2 h-[360px] lg:h-auto" aria-label="Térkép">
-    <div id="map" class="w-full h-full"></div>
+  <section class="order-1 lg:order-2 flex flex-col gap-4 min-h-0" aria-label="Térkép és üzenőfal">
+    <div class="h-[320px] lg:h-auto lg:flex-1 lg:min-h-[200px]"><div id="map" class="w-full h-full"></div></div>
+    <aside class="bg-white border border-mist rounded-lg flex flex-col min-h-0 lg:h-[250px]" aria-label="Helyi üzenőfal">
+      <div class="px-4 pt-3 pb-2 border-b border-mist">
+        <h2 id="boardTitle" class="font-bold text-lg">Helyi üzenőfal</h2>
+        <p id="boardSub" class="text-sm text-pine/70">Válassz egy helyet a listából vagy a térképről.</p>
+      </div>
+      <ul id="boardList" class="flex-1 overflow-y-auto px-4 py-2 flex flex-col gap-3 max-h-[220px] lg:max-h-none"></ul>
+      <form id="boardForm" class="hidden border-t border-mist p-3">
+        <div class="grid gap-2 sm:grid-cols-[130px_1fr_auto]">
+          <input id="bAuthor" class="field" maxlength="30" placeholder="Neved" aria-label="Neved">
+          <input id="bText" class="field" maxlength="280" required placeholder="Írj üzenetet a helyiekhez" aria-label="Üzenet">
+          <button type="submit" class="px-5 py-2.5 rounded-lg bg-pine text-fog font-semibold hover:bg-terra transition-colors">Küldés</button>
+        </div>
+      </form>
+    </aside>
   </section>
 </main>
 
@@ -151,29 +164,30 @@ tailwind.config = {
 
 <script>
 const cities = {
-  'Lisszabon': [38.7223, -9.1393], 'Budapest': [47.4979, 19.0402], 'Tbiliszi': [41.7151, 44.8271],
-  'Canggu': [-8.6478, 115.1385], 'Chiang Mai': [18.7883, 98.9853], 'Split': [43.5081, 16.4402],
-  'Valencia': [39.4699, -0.3763], 'Medellín': [6.2442, -75.5812], 'Funchal': [32.6669, -16.9241], 'Kraków': [50.0647, 19.945]
+  'Lisszabon': [38.7223, -9.1393], 'Budapest': [47.4979, 19.0402], 'Split': [43.5081, 16.4402],
+  'Valencia': [39.4699, -0.3763], 'Kraków': [50.0647, 19.945], 'Funchal': [32.6669, -16.9241],
+  'Porto': [41.1579, -8.6291], 'Prága': [50.0755, 14.4378], 'Bécs': [48.2082, 16.3738], 'Tallinn': [59.437, 24.7536]
 };
 
 let places = [
-  { id: 1, name: 'Alfama Loft', city: 'Lisszabon', type: 'Apartman', wifi: 180, noise: 'Csendes', ergo: true, price: '62 €/éj', desc: 'Világos tetőtéri lakás, külön munkasarokkal és kilátással a Tejo folyóra.' },
-  { id: 2, name: 'Fábrica Coffee', city: 'Lisszabon', type: 'Kávézó', wifi: 70, noise: 'Mérsékelt', ergo: false, price: 'kávé 3 €', desc: 'Hosszú közös asztalok, bőven van konnektor, a személyzet nem sürget.' },
-  { id: 3, name: 'Kazimír Cowork', city: 'Budapest', type: 'Coworking', wifi: 500, noise: 'Mérsékelt', ergo: true, price: '12 €/nap', desc: 'Állítható magasságú asztalok és hívásra használható telefonfülkék a VII. kerületben.' },
-  { id: 4, name: 'Duna-parti Garzon', city: 'Budapest', type: 'Apartman', wifi: 300, noise: 'Csendes', ergo: true, price: '55 €/éj', desc: 'Belső udvarra néző, csendes lakás, jó székkel és második monitorral.' },
-  { id: 5, name: 'Fabrika Hub', city: 'Tbiliszi', type: 'Coworking', wifi: 120, noise: 'Nyüzsgő', ergo: false, price: '9 €/nap', desc: 'Régi varroda udvarral, sok szabadúszó, esténként közösségi programok.' },
-  { id: 6, name: 'Rustaveli Apartman', city: 'Tbiliszi', type: 'Apartman', wifi: 90, noise: 'Mérsékelt', ergo: true, price: '38 €/éj', desc: 'Magas belmagasságú lakás, stabil net, a sarkon pékség és piac.' },
-  { id: 7, name: 'Dojo Bali Cowork', city: 'Canggu', type: 'Coworking', wifi: 200, noise: 'Nyüzsgő', ergo: true, price: '14 €/nap', desc: 'Szabadtéri terasz, tartalék generátor áramszünet esetére, szörfös közösség.' },
-  { id: 8, name: 'Rizsföld Villa', city: 'Canggu', type: 'Apartman', wifi: 60, noise: 'Csendes', ergo: false, price: '48 €/éj', desc: 'Rizsföldekre néző szoba, reggel madárhangokra ébredsz, a net közepesen gyors.' },
-  { id: 9, name: 'Nimman Brew', city: 'Chiang Mai', type: 'Kávézó', wifi: 100, noise: 'Mérsékelt', ergo: false, price: 'kávé 2 €', desc: 'Légkondis kávézó, ahol a digitális nomádok fél napot is eltöltenek.' },
-  { id: 10, name: 'Old City Studio', city: 'Chiang Mai', type: 'Apartman', wifi: 150, noise: 'Csendes', ergo: true, price: '28 €/éj', desc: 'Havi bérleti lehetőség, íróasztal ergonomikus székkel, a templomkertek mellett.' },
-  { id: 11, name: 'Diocletian Desk', city: 'Split', type: 'Coworking', wifi: 250, noise: 'Csendes', ergo: true, price: '15 €/nap', desc: 'Kis közösségi iroda a kikötő közelében, délután strandra lehet átmenni.' },
-  { id: 12, name: 'Ruzafa Roast', city: 'Valencia', type: 'Kávézó', wifi: 45, noise: 'Nyüzsgő', ergo: false, price: 'kávé 2,5 €', desc: 'Pezsgő környék, jó kávé, inkább írásra mint hosszú videóhívásra való.' },
-  { id: 13, name: 'Turia Flat', city: 'Valencia', type: 'Apartman', wifi: 600, noise: 'Mérsékelt', ergo: true, price: '70 €/éj', desc: 'Száloptikás net, állítható íróasztal, a parkon át biciklivel jutsz a tengerhez.' },
-  { id: 14, name: 'Poblado Colab', city: 'Medellín', type: 'Coworking', wifi: 140, noise: 'Mérsékelt', ergo: true, price: '10 €/nap', desc: 'Hegyekre néző tetőterasz, spanyol nyelvi csere minden csütörtökön.' },
-  { id: 15, name: 'Levada Retreat', city: 'Funchal', type: 'Apartman', wifi: 110, noise: 'Csendes', ergo: false, price: '65 €/éj', desc: 'Hegyoldali apartman, délelőtt munka, délután túra a levada ösvényeken.' },
-  { id: 16, name: 'Kazimierz Kawiarnia', city: 'Kraków', type: 'Kávézó', wifi: 80, noise: 'Mérsékelt', ergo: false, price: 'kávé 2 €', desc: 'Boltíves terem, kevés hívás, sok író és fordító törzsvendég.' }
+  { id: 1, name: 'Alfama Loft', city: 'Lisszabon', type: 'Apartman', wifi: 180, noise: 'Csendes', ergo: true, price: '62 €/éj', nomads: 24, desc: 'Világos tetőtéri lakás, külön munkasarokkal és kilátással a Tejo folyóra.' },
+  { id: 2, name: 'Kazimír Cowork', city: 'Budapest', type: 'Coworking', wifi: 500, noise: 'Mérsékelt', ergo: true, price: '12 €/nap', nomads: 41, desc: 'Állítható magasságú asztalok és hívásra használható telefonfülkék a VII. kerületben.' },
+  { id: 3, name: 'Diocletian Desk', city: 'Split', type: 'Coworking', wifi: 250, noise: 'Csendes', ergo: true, price: '15 €/nap', nomads: 18, desc: 'Kis közösségi iroda a kikötő közelében, délután strandra lehet átmenni.' },
+  { id: 4, name: 'Ruzafa Roast', city: 'Valencia', type: 'Kávézó', wifi: 45, noise: 'Nyüzsgő', ergo: false, price: 'kávé 2,5 €', nomads: 33, desc: 'Pezsgő környék, jó kávé, inkább írásra mint hosszú videóhívásra való.' },
+  { id: 5, name: 'Kazimierz Kawiarnia', city: 'Kraków', type: 'Kávézó', wifi: 80, noise: 'Mérsékelt', ergo: false, price: 'kávé 2 €', nomads: 12, desc: 'Boltíves terem, kevés hívás, sok író és fordító törzsvendég.' },
+  { id: 6, name: 'Levada Retreat', city: 'Funchal', type: 'Apartman', wifi: 110, noise: 'Csendes', ergo: false, price: '65 €/éj', nomads: 27, desc: 'Hegyoldali apartman, délelőtt munka, délután túra a levada ösvényeken.' }
 ];
+
+const H = 3600000;
+const seed = (a, t, h) => ({ author: a, text: t, ts: Date.now() - h * H });
+const msgs = {
+  1: [seed('Bence', 'A tulaj szívesen ad tippet a környékbeli piacokra.', 5), seed('Marta', 'A reggeli fény csodás, a Wi-Fi ebédidőben sem lassul.', 48)],
+  2: [seed('Tom', 'A telefonfülkéket előre kell foglalni délután.', 3), seed('Dóra', 'Csütörtökön közös ebéd a konyhában, érdemes jönni.', 26)],
+  3: [seed('Lukas', 'Hívásokhoz a hátsó szoba a legjobb.', 8), seed('Ivana', 'A kikötő felé sétálva fél óra alatt strandon vagy.', 72)],
+  4: [seed('Anna', 'Inkább írásra jó, videóhívásra nem.', 6), seed('Carlos', 'Reggel 9 előtt még csendes, utána megtelik.', 30)],
+  5: [seed('Péter', 'A kávé jó, a süti még jobb.', 4), seed('Kasia', 'A sarokasztal mellett van konnektor.', 50)],
+  6: [seed('Eszter', 'A Wi-Fi esőben is stabil volt nálam.', 24), seed('João', 'Délutáni túra a levada mentén, előtte reggeli munka.', 70)]
+};
 
 const typeColor = { 'Apartman': '#1F3D2F', 'Kávézó': '#C4623F', 'Coworking': '#6B8F71' };
 const state = { q: '', wifi: 0, noise: new Set(), type: new Set(), ergo: false, active: null };
@@ -182,9 +196,10 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const map = L.map('map', { zoomControl: true, scrollWheelZoom: true }).setView([30, 10], 2);
-L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-  maxZoom: 18,
-  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+  maxZoom: 19,
+  subdomains: 'abcd',
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> közreműködők &copy; <a href="https://carto.com/attributions">CARTO</a>'
 }).addTo(map);
 const layer = L.layerGroup().addTo(map);
 const markers = new Map();
@@ -214,6 +229,7 @@ function popup(p) {
 
 function render(fit = true) {
   const res = filtered();
+  if (state.active && !res.some(p => p.id === state.active)) state.active = null;
   $('#count').textContent = res.length;
   layer.clearLayers();
   markers.clear();
@@ -221,6 +237,7 @@ function render(fit = true) {
 
   if (!res.length) {
     list.innerHTML = `<li class="bg-white rounded-lg p-6 text-center border border-mist"><p class="font-display font-bold text-lg">Nincs találat ezekkel a szűrőkkel</p><p class="text-sm mt-1 text-pine/75">Lazíts a Wi-Fi vagy a zajszint beállításán, vagy töröld a szűrőket.</p></li>`;
+    renderBoard();
     return;
   }
 
@@ -238,6 +255,7 @@ function render(fit = true) {
         <div class="flex flex-wrap items-center gap-x-4 gap-y-1 mt-3 text-[15px] font-medium">
           <span class="inline-flex items-center gap-1.5"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#C4623F" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M2 9a15 15 0 0120 0M5.5 12.5a10 10 0 0113 0M9 16a5 5 0 016 0"/><circle cx="12" cy="19" r="1" fill="#C4623F"/></svg>${p.wifi} Mbps</span>
           <span class="inline-flex items-center gap-1.5"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#C4623F" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/></svg>${esc(p.noise)}</span>
+          <span class="inline-flex items-center gap-1.5"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#C4623F" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 5.5a3 3 0 010 5.5M18 14.5c1.8.8 3 2.6 3 5.5"/></svg>${p.nomads} helyi nomád</span>
           ${p.ergo ? '<span class="inline-flex items-center gap-1.5 text-terra"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Ergonomikus</span>' : ''}
           <span class="ml-auto text-pine/80">${esc(p.price)}</span>
         </div>
@@ -256,6 +274,34 @@ function render(fit = true) {
     if (pts.length === 1) map.setView(pts[0], 12);
     else map.fitBounds(pts, { padding: [40, 40], maxZoom: 12 });
   }
+  renderBoard();
+}
+
+const ago = ts => {
+  const m = Math.round((Date.now() - ts) / 60000);
+  if (m < 1) return 'most';
+  if (m < 60) return m + ' perce';
+  const h = Math.round(m / 60);
+  return h < 24 ? h + ' órája' : Math.round(h / 24) + ' napja';
+};
+
+function renderBoard() {
+  const p = places.find(x => x.id === state.active);
+  const list = $('#boardList');
+  $('#boardForm').classList.toggle('hidden', !p);
+  if (!p) {
+    $('#boardTitle').textContent = 'Helyi üzenőfal';
+    $('#boardSub').textContent = 'Válassz egy helyet a listából vagy a térképről.';
+    list.innerHTML = '';
+    return;
+  }
+  const items = msgs[p.id] || [];
+  $('#boardTitle').textContent = 'Üzenőfal: ' + p.name;
+  $('#boardSub').textContent = p.city + ' · ' + items.length + ' üzenet';
+  list.innerHTML = items.length
+    ? items.map(m => `<li class="text-[15px]"><p><span class="font-semibold">${esc(m.author)}</span> <span class="text-pine/60 text-sm">· ${ago(m.ts)}</span></p><p class="text-pine/90">${esc(m.text)}</p></li>`).join('')
+    : '<li class="text-[15px] text-pine/70">Még nincs üzenet. Írj elsőként a helyieknek.</li>';
+  list.scrollTop = 0;
 }
 
 function select(id, fly = true) {
@@ -263,6 +309,7 @@ function select(id, fly = true) {
   const p = places.find(x => x.id === id);
   markers.forEach((m, k) => m.setIcon(icon(places.find(x => x.id === k), k === id)));
   document.querySelectorAll('.card').forEach(c => c.classList.toggle('active', +c.dataset.id === id));
+  renderBoard();
   const m = markers.get(id);
   if (!m) return;
   if (fly) map.flyTo([p.lat, p.lng], 14, { duration: 0.8 });
@@ -318,6 +365,15 @@ $('#reset').addEventListener('click', () => {
   render();
 });
 
+$('#boardForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const text = $('#bText').value.trim();
+  if (!text || !state.active) return;
+  (msgs[state.active] = msgs[state.active] || []).unshift({ author: $('#bAuthor').value.trim() || 'Névtelen', text, ts: Date.now() });
+  $('#bText').value = '';
+  renderBoard();
+});
+
 const modal = $('#modal');
 $('#citySel').innerHTML = Object.keys(cities).sort().map(c => `<option>${c}</option>`).join('');
 $('#openModal').addEventListener('click', () => modal.showModal());
@@ -341,9 +397,10 @@ $('#form').addEventListener('submit', e => {
   places.unshift({
     id, name: f.get('name').trim(), city: f.get('city'), type: f.get('type'),
     wifi: +f.get('wifi'), noise: f.get('noise'), ergo: f.get('ergo') === 'on',
-    price: 'új hely', desc: f.get('desc').trim() || 'Közösség által beküldött hely.',
+    price: 'új hely', nomads: 1, desc: f.get('desc').trim() || 'Közösség által beküldött hely.',
     lat: lat + (Math.random() - 0.5) * 0.03, lng: lng + (Math.random() - 0.5) * 0.03
   });
+  msgs[id] = [];
   modal.close();
   e.target.reset();
   $('#reset').click();
